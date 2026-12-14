@@ -5744,5 +5744,395 @@ index.html
             });
         })();
     </script>
+    <script>
+(function SkyUnified2XIntegrationEngine() {
+  if (window.__SKY_UNIFIED_2X_LOADED__) return;
+  window.__SKY_UNIFIED_2X_LOADED__ = true;
+
+  function safeExec(fn, fallback = null) {
+    try {
+      const r = fn();
+      if (r && typeof r.then === "function") return r.catch(() => fallback);
+      return r;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function getUserCloudKey() {
+    return safeExec(() => {
+      const u = window.storeUser || {};
+      const raw = (u.email || u.name || "").trim().toLowerCase();
+      return raw || "";
+    }, "");
+  }
+
+  // 1. SUPABASE USER DATA BACKUP & RESTORE (UPGRADE & NEW/LOST DEVICE)
+  const SkyUserCloudVault = {
+    async backupUserDataToSupabase(extraNote = "") {
+      return await safeExec(async () => {
+        if (typeof SkySupabaseSync === "undefined" || !SkySupabaseSync.isConfigured()) return false;
+        const cfg = SkySupabaseSync.getConfig();
+        const userKey = getUserCloudKey();
+        if (!userKey) return false;
+
+        const u = window.storeUser || {};
+        const inst = Array.isArray(window.installedApps) ? window.installedApps : [];
+        const appStates = {};
+        inst.forEach(item => {
+          const k = `sky_userdata_backup_2x_${item.appId}`;
+          try {
+            const raw = (typeof SafeStorage !== "undefined" ? SafeStorage.get(k) : localStorage.getItem(k));
+            if (raw) appStates[item.appId] = JSON.parse(raw);
+          } catch (_) {}
+        });
+
+        const payload = {
+          user_key: userKey,
+          user_email: u.email || "",
+          user_name: u.name || "",
+          profile_json: { name: u.name || "", email: u.email || "", welcomed: !!u.welcomed },
+          installed_apps_json: inst,
+          app_states_json: appStates,
+          last_upgraded_app_version: extraNote || "",
+          updated_at: new Date().toISOString()
+        };
+
+        const res = await fetch(`${cfg.url}/rest/v1/sky_user_cloud_data?on_conflict=user_key`, {
+          method: "POST",
+          headers: {
+            ...SkySupabaseSync.headers(cfg.key),
+            "Prefer": "resolution=merge-duplicates,return=representation"
+          },
+          body: JSON.stringify(payload)
+        });
+        return !!(res && res.ok);
+      }, false);
+    },
+
+    async restoreUserDataFromSupabase(explicitKey = "") {
+      return await safeExec(async () => {
+        if (typeof SkySupabaseSync === "undefined" || !SkySupabaseSync.isConfigured()) {
+          return { ok: false, reason: "Supabase ko ti ṣetan." };
+        }
+        const cfg = SkySupabaseSync.getConfig();
+        const keyToLookup = (explicitKey || getUserCloudKey() || "").trim().toLowerCase();
+        if (!keyToLookup) {
+          return { ok: false, reason: "Jọwọ tẹ Email tàbí Orúkọ Account rẹ sínú Welcome Page ná." };
+        }
+
+        const query = encodeURIComponent(keyToLookup);
+        const res = await fetch(`${cfg.url}/rest/v1/sky_user_cloud_data?or=(user_key.eq.${query},user_email.eq.${query})&select=*&limit=1`, {
+          headers: SkySupabaseSync.headers(cfg.key)
+        });
+        if (!res || !res.ok) return { ok: false, reason: `Aṣìṣe HTTP ${res ? res.status : 0}` };
+
+        const rows = await res.json().catch(() => []);
+        if (!Array.isArray(rows) || !rows.length) {
+          return { ok: false, reason: "Kò sí data atijọ́ tí a rí fún account yìí lórí Supabase." };
+        }
+
+        const row = rows[0];
+        if (row.profile_json) {
+          window.storeUser = {
+            ...(window.storeUser || {}),
+            name: row.profile_json.name || row.user_name || (window.storeUser && window.storeUser.name) || "",
+            email: row.profile_json.email || row.user_email || (window.storeUser && window.storeUser.email) || "",
+            welcomed: true
+          };
+        }
+        if (Array.isArray(row.installed_apps_json) && row.installed_apps_json.length) {
+          window.installedApps = row.installed_apps_json;
+        }
+        if (row.app_states_json && typeof row.app_states_json === "object") {
+          Object.keys(row.app_states_json).forEach(appId => {
+            const valStr = JSON.stringify(row.app_states_json[appId]);
+            if (typeof SafeStorage !== "undefined") SafeStorage.set(`sky_userdata_backup_2x_${appId}`, valStr);
+            try { localStorage.setItem(`sky_userdata_backup_2x_${appId}`, valStr); } catch (_) {}
+          });
+        }
+        if (typeof persistAll === "function") persistAll();
+        if (typeof renderAllUI === "function") renderAllUI();
+
+        return {
+          ok: true,
+          count: (window.installedApps || []).length,
+          updatedAt: row.updated_at || ""
+        };
+      }, { ok: false, reason: "Aṣìṣe nígbà ìgbàpadà data." });
+    }
+  };
+  window.SkyUserCloudVault = SkyUserCloudVault;
+
+  // 2. HOOK UPGRADE TO PROTECT USER DATA ON SUPABASE
+  if (typeof window.saveBuilderAppUpdate === "function") {
+    const origUpdate = window.saveBuilderAppUpdate;
+    window.saveBuilderAppUpdate = async function (appId) {
+      await SkyUserCloudVault.backupUserDataToSupabase(`Pre-upgrade backup for app #${appId}`);
+      const out = await origUpdate.apply(this, arguments);
+      await SkyUserCloudVault.backupUserDataToSupabase(`Post-upgrade sync for app #${appId}`);
+      return out;
+    };
+  }
+
+  // 3. HOOK GLOBAL DELETE SO DELETED APPS NEVER REAPPEAR ON ANY DEVICE
+  if (typeof window.builderDeleteApp === "function") {
+    const origDel = window.builderDeleteApp;
+    window.builderDeleteApp = async function (appId) {
+      if (typeof recordDeletedAppId === "function") recordDeletedAppId(appId);
+      const out = await origDel.apply(this, arguments);
+      if (typeof SkySupabaseSync !== "undefined") {
+        await SkySupabaseSync.deleteApp(appId).catch(() => false);
+      }
+      return out;
+    };
+  }
+
+  // 4. STRICT SUPABASE EDGE WEBHOOK VERIFICATION FOR PAYMENTS
+  if (typeof window.SkyEdgePaymentVerifier !== "undefined") {
+    const origVerifyEdge = window.SkyEdgePaymentVerifier.verifyViaEdgeWebhook.bind(window.SkyEdgePaymentVerifier);
+    window.SkyEdgePaymentVerifier.verifyViaEdgeWebhook = async function (payload) {
+      const baseResult = await origVerifyEdge(payload);
+      const edgeUrl = ((window.storeSettings && window.storeSettings.supabaseEdgeUrl) || "").trim();
+
+      if (!edgeUrl || (typeof isSafeUrl === "function" && !isSafeUrl(edgeUrl))) {
+        return {
+          ...baseResult,
+          verified: false,
+          status: "edge_webhook_url_missing",
+          error: "A gbọdọ fi Supabase Edge Webhook URL síi kí ìsanwó lè gba ìjẹ́rìí gidi."
+        };
+      }
+
+      try {
+        const headers = { "Content-Type": "application/json" };
+        if (window.storeSettings && window.storeSettings.edgeWebhookSecret) {
+          headers["x-sky-webhook-secret"] = String(window.storeSettings.edgeWebhookSecret).trim();
+        }
+        const resp = await fetch(edgeUrl, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            reference: baseResult.ref,
+            channel: payload.channel || "supabase_edge_webhook",
+            purpose: payload.purpose,
+            amount_ngn: Number(payload.amountNaira) || 0,
+            payer_name: payload.payerName || "",
+            payer_email: payload.payerEmail || "",
+            target_title: payload.targetTitle || "",
+            bank_details: payload.bankDetails || "",
+            recipient_mode: payload.recipientMode || "edge_webhook",
+            destination_bank: payload.destinationBank || "",
+            destination_account: payload.destinationAccount || ""
+          })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || data.verified === false) {
+          return {
+            ...baseResult,
+            verified: false,
+            status: "edge_webhook_rejected",
+            error: data.error || "Edge webhook kọ ìjẹ́rìí ìsanwó."
+          };
+        }
+        return {
+          ...baseResult,
+          verified: true,
+          ref: data.reference || baseResult.ref,
+          status: data.status || "edge_webhook_verified"
+        };
+      } catch (e) {
+        return {
+          ...baseResult,
+          verified: false,
+          status: "edge_webhook_unreachable",
+          error: "Kò leè dé ọ̀dọ̀ Supabase Edge Webhook lọ́wọ́lọ́wọ́."
+        };
+      }
+    };
+  }
+
+  // 5. OTP PASSWORD RESET VIA SUPABASE EDGE FUNCTION
+  window.requestSupabaseResetOtp = async function () {
+    await safeExec(async () => {
+      const emailInp = document.getElementById("rpEmailInput");
+      const outBox = document.getElementById("rpResultArea");
+      const email = ((emailInp && emailInp.value) || "").trim().toLowerCase();
+      if (!email) {
+        if (typeof showCustomNotice === "function") showCustomNotice("Email Pọn Dandan", "Jọwọ tẹ Email rẹ sínú àpótí náà.");
+        return;
+      }
+      const edgeUrl = ((window.storeSettings && window.storeSettings.supabaseEdgeUrl) || "").trim();
+      if (!edgeUrl) {
+        if (outBox) outBox.innerHTML = `<div style="color:#b91c1c; font-size:12px;">⚠️ A kò tíì ṣètò <strong>Supabase Edge Webhook URL</strong> nínú Admin.</div>`;
+        return;
+      }
+      const headers = { "Content-Type": "application/json" };
+      if (window.storeSettings && window.storeSettings.edgeWebhookSecret) {
+        headers["x-sky-webhook-secret"] = String(window.storeSettings.edgeWebhookSecret).trim();
+      }
+      const resp = await fetch(edgeUrl, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ action: "request_otp", email })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        if (outBox) outBox.innerHTML = `<div style="color:#b91c1c; font-size:12px;">❌ ${escapeHtml(data.error || "Kò leè fi OTP ranṣẹ́.")}</div>`;
+        return;
+      }
+      if (outBox) {
+        outBox.innerHTML = `
+          <div style="color:#065f46; font-weight:700; font-size:12px; margin-bottom:8px;">✅ A ti fi OTP ranṣẹ́ sí <strong>${escapeHtml(email)}</strong> nípasẹ̀ Supabase.</div>
+          <div class="form-group"><label>Tẹ koodu OTP (6 digits) *</label><input type="text" id="rpOtpCodeInput" maxlength="6" placeholder="123456"></div>
+          <div class="form-group"><label>Password Tuntun *</label><input type="password" id="rpNewPassOtp" placeholder="Tẹ password tuntun..."></div>
+          <button type="button" class="btn btn-gold btn-sm" onclick="verifySupabaseOtpAndResetPassword(${JSON.stringify(email)})">🔐 Jẹ́rìí OTP & Tún Password Ṣe</button>
+        `;
+        if (typeof SkyButtonShield !== "undefined") SkyButtonShield.sweepAll();
+      }
+    });
+  };
+
+  window.verifySupabaseOtpAndResetPassword = async function (email) {
+    await safeExec(async () => {
+      const otp = ((document.getElementById("rpOtpCodeInput") && document.getElementById("rpOtpCodeInput").value) || "").trim();
+      const newPass = (document.getElementById("rpNewPassOtp") && document.getElementById("rpNewPassOtp").value) || "";
+      if (!otp || !newPass) return;
+
+      const edgeUrl = ((window.storeSettings && window.storeSettings.supabaseEdgeUrl) || "").trim();
+      const headers = { "Content-Type": "application/json" };
+      if (window.storeSettings && window.storeSettings.edgeWebhookSecret) {
+        headers["x-sky-webhook-secret"] = String(window.storeSettings.edgeWebhookSecret).trim();
+      }
+      const resp = await fetch(edgeUrl, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ action: "verify_otp", email, otp })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.verified) {
+        if (typeof showCustomNotice === "function") showCustomNotice("OTP Kò Tọ́ / Ti Parí", escapeHtml(data.error || "OTP kò bá mu."));
+        return;
+      }
+      window.storeUser = { ...(window.storeUser || {}), email, password: newPass, welcomed: true };
+      if (typeof persistAll === "function") persistAll();
+      await SkyUserCloudVault.backupUserDataToSupabase("Password reset verified via Supabase OTP");
+      if (typeof showCustomNotice === "function") showCustomNotice("Password Ti Yípadà", "A ti fi ìjẹ́rìí OTP láti Supabase tún password rẹ ṣe.");
+    });
+  };
+
+  if (typeof window.openResetPasswordBox === "function") {
+    const origResetBox = window.openResetPasswordBox;
+    window.openResetPasswordBox = function () {
+      origResetBox.apply(this, arguments);
+      const box = document.getElementById("resetPasswordBox");
+      if (box) {
+        box.innerHTML = `
+          <div class="info-box">
+            <strong>🔐 Reset Password pẹ̀lú OTP & Ìjẹ́rìí Supabase</strong>
+            <div class="form-group" style="margin-top:8px;"><label>Email Account Rẹ *</label><input type="text" id="rpEmailInput" value="${escapeHtml((window.storeUser && window.storeUser.email) || "")}" placeholder="Tẹ email rẹ..."></div>
+            <button type="button" class="btn btn-primary btn-sm" onclick="requestSupabaseResetOtp()">📩 Gba OTP Láti Supabase</button>
+            <div id="rpResultArea" style="margin-top:10px;"></div>
+          </div>
+        `;
+        if (typeof SkyButtonShield !== "undefined") SkyButtonShield.sweepAll();
+      }
+    };
+  }
+
+  // 6. ADMIN SUPABASE CONNECTION INDICATOR LIGHT (TRUTHFUL STATUS)
+  window.refreshAdminSupabaseIndicator = async function () {
+    await safeExec(async () => {
+      const lamp = document.getElementById("admSupabaseStatusLamp");
+      const txt = document.getElementById("admSupabaseStatusText");
+      if (!lamp || !txt) return;
+
+      if (typeof SkySupabaseSync === "undefined" || !SkySupabaseSync.isConfigured()) {
+        lamp.style.background = "#dc2626";
+        lamp.style.boxShadow = "0 0 10px #dc2626";
+        txt.textContent = "Kò sí Ìsopọ̀ (URL tàbí Key ṣófo)";
+        return;
+      }
+      const chk = await SkySupabaseSync.checkTableConnection("sky_store_apps");
+      if (chk && chk.connected) {
+        lamp.style.background = "#10b981";
+        lamp.style.boxShadow = "0 0 12px #10b981";
+        txt.textContent = "Sopọ̀ Mọ́ Supabase SQL (Live & Verified)";
+      } else {
+        lamp.style.background = "#f59e0b";
+        lamp.style.boxShadow = "0 0 10px #f59e0b";
+        txt.textContent = `Ìkìlọ̀ Ìsopọ̀: ${chk ? chk.detail : "Kò lè dé SQL"}`;
+      }
+    });
+  };
+
+  if (typeof window.renderAdminControlBody === "function") {
+    const origAdminRender = window.renderAdminControlBody;
+    window.renderAdminControlBody = function () {
+      origAdminRender.apply(this, arguments);
+      const body = document.getElementById("adminControlBody");
+      if (body && !document.getElementById("admSupabaseLiveStatusBar")) {
+        const bar = document.createElement("div");
+        bar.id = "admSupabaseLiveStatusBar";
+        bar.className = "info-box";
+        bar.style.cssText = "display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:12px; background:#0f172a; color:#fff; border-color:#fbbf24;";
+        bar.innerHTML = `
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span id="admSupabaseStatusLamp" style="width:14px; height:14px; border-radius:50%; background:#f59e0b; display:inline-block;"></span>
+            <div>
+              <div style="font-size:10px; font-weight:900; color:#fbbf24;">INÁ ÌJẸ́RÍÌ ÌSOPỌ̀ SUPABASE</div>
+              <div id="admSupabaseStatusText" style="font-size:12px; font-weight:700;">Ń ṣàyẹ̀wò ìsopọ̀...</div>
+            </div>
+          </div>
+          <button type="button" class="btn btn-gold btn-sm" onclick="refreshAdminSupabaseIndicator()">🔄 Ṣàyẹ̀wò Ìsopọ̀ Bayìí</button>
+        `;
+        body.prepend(bar);
+        window.refreshAdminSupabaseIndicator();
+      }
+    };
+  }
+
+  // 7. HIDE ADMIN SETTINGS FROM BUILDER & RESTORE USER DATA BUTTON IN WELCOME MODAL
+  if (typeof window.openWelcomeUserModal === "function") {
+    const origWelcome = window.openWelcomeUserModal;
+    window.openWelcomeUserModal = function (forceShow) {
+      origWelcome.apply(this, arguments);
+      const wBody = document.getElementById("welcomeUserBody");
+      if (wBody && !document.getElementById("skyCloudRestoreBox")) {
+        const div = document.createElement("div");
+        div.id = "skyCloudRestoreBox";
+        div.className = "info-box";
+        div.style.cssText = "margin-top:12px; background:#ecfdf5; border-color:#6ee7b7;";
+        div.innerHTML = `
+          <strong style="color:#065f46;">☁️ Gbà Data Atijọ́ Padà Láti Supabase (Fóònù/PC Tuntun tàbí Lẹ́yìn Upgrade)</strong>
+          <p style="font-size:11px; color:#064e3b; margin-top:4px;">Tí o bá yí fóònù/kọ̀ǹpútà tàbí tí app bá upgrade, tẹ bọ́tìnì yìí láti mú data rẹ padà.</p>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="handleCloudRestoreClick()">📥 Gbà Data Padà Láti Supabase</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="SkyUserCloudVault.backupUserDataToSupabase('Manual backup')">☁️ Fi Data Pamọ́ Sínú Supabase</button>
+          </div>
+        `;
+        wBody.appendChild(div);
+        if (typeof SkyButtonShield !== "undefined") SkyButtonShield.sweepAll();
+      }
+    };
+  }
+
+  window.handleCloudRestoreClick = async function () {
+    const res = await SkyUserCloudVault.restoreUserDataFromSupabase("");
+    if (typeof showCustomNotice === "function") {
+      if (res && res.ok) {
+        showCustomNotice("Data Ti Padà Láti Supabase", `A ti mú data rẹ padà (<strong>${res.count}</strong> installed apps).`);
+      } else {
+        showCustomNotice("Ìgbàpadà Data", escapeHtml((res && res.reason) || "Kò ṣeé ṣe lọ́wọ́lọ́wọ́."));
+      }
+    }
+  };
+
+  setInterval(() => {
+    SkyUserCloudVault.backupUserDataToSupabase("Periodic auto-save").catch(() => false);
+  }, 45000);
+})();
+</script>
+
 </body>
 </html>
