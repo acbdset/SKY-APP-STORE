@@ -6133,6 +6133,120 @@ index.html
   }, 45000);
 })();
 </script>
+<script>
+(function SkyGlobalSpreadAndButtonWiringEngine() {
+  if (window.__SKY_GLOBAL_SPREAD_WIRING_LOADED__) return;
+  window.__SKY_GLOBAL_SPREAD_WIRING_LOADED__ = true;
+
+  function safeCall(fn, fallback = null) {
+    try {
+      const res = fn();
+      if (res && typeof res.then === "function") return res.catch(() => fallback);
+      return res;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  // 1. GLOBAL SPREAD FUN GBOGBO APP ATI GBOGBO ADVERT
+  async function pushGlobalSpreadNow(sourceLabel = "global_spread") {
+    return await safeCall(async () => {
+      if (typeof SkySupabaseSync === "undefined" || !SkySupabaseSync.isConfigured()) return false;
+      const apps = Array.isArray(window.storeApps) ? window.storeApps : [];
+      const ads = Array.isArray(window.storeAdverts) ? window.storeAdverts : [];
+
+      for (const app of apps) {
+        await SkySupabaseSync.upsertApp(app).catch(() => false);
+      }
+      for (const ad of ads) {
+        await SkySupabaseSync.upsertAdvert(ad).catch(() => false);
+      }
+      if (typeof SkySupabaseSync.syncAll === "function") {
+        await SkySupabaseSync.syncAll().catch(() => false);
+      }
+      return true;
+    }, false);
+  }
+  window.pushGlobalSpreadNow = pushGlobalSpreadNow;
+
+  if (typeof window.publishBuilderApp === "function") {
+    const origPublishApp = window.publishBuilderApp;
+    window.publishBuilderApp = async function () {
+      const out = await origPublishApp.apply(this, arguments);
+      await pushGlobalSpreadNow("publish_builder_app");
+      return out;
+    };
+  }
+
+  if (typeof window.publishBuilderAdvert === "function") {
+    const origPublishAd = window.publishBuilderAdvert;
+    window.publishBuilderAdvert = async function () {
+      const out = await origPublishAd.apply(this, arguments);
+      await pushGlobalSpreadNow("publish_builder_advert");
+      return out;
+    };
+  }
+
+  // 2. ADMIN CONTROL OVER BUILDERS & HIDE ADMIN SETTINGS FROM BUILDERS
+  function enforceAdminVsBuilderVisibility() {
+    safeCall(() => {
+      const isAdmin = typeof window.isAdminLoggedIn === "function" ? !!window.isAdminLoggedIn() : false;
+      if (!isAdmin) {
+        document.querySelectorAll("[data-admin-only='true'], .admin-only-setting").forEach(el => {
+          el.style.display = "none";
+        });
+      }
+    });
+  }
+
+  // 3. REAL WIRING FOR BUTTONS & TRUTHFUL SUPABASE CONNECTION INDICATOR
+  function wireAllInteractiveButtons() {
+    safeCall(() => {
+      if (typeof SkyButtonShield !== "undefined" && typeof SkyButtonShield.sweepAll === "function") {
+        SkyButtonShield.sweepAll();
+      }
+      document.querySelectorAll("button").forEach(btn => {
+        if (btn.dataset.skyWired === "1") return;
+        const txt = (btn.textContent || "").toLowerCase();
+        if (txt.includes("reset password") && !btn.getAttribute("onclick")) {
+          btn.dataset.skyWired = "1";
+          btn.addEventListener("click", (e) => {
+            e.preventDefault();
+            if (typeof window.openResetPasswordBox === "function") window.openResetPasswordBox();
+          });
+        } else if ((txt.includes("supabase") || txt.includes("connection")) && !btn.getAttribute("onclick")) {
+          btn.dataset.skyWired = "1";
+          btn.addEventListener("click", (e) => {
+            e.preventDefault();
+            if (typeof window.refreshAdminSupabaseIndicator === "function") window.refreshAdminSupabaseIndicator();
+          });
+        }
+      });
+    });
+  }
+
+  if (typeof window.renderAllUI === "function") {
+    const origRenderAll = window.renderAllUI;
+    window.renderAllUI = function () {
+      const out = origRenderAll.apply(this, arguments);
+      enforceAdminVsBuilderVisibility();
+      wireAllInteractiveButtons();
+      return out;
+    };
+  }
+
+  setInterval(() => {
+    enforceAdminVsBuilderVisibility();
+    wireAllInteractiveButtons();
+    if (typeof window.refreshAdminSupabaseIndicator === "function" && document.getElementById("admSupabaseStatusLamp")) {
+      window.refreshAdminSupabaseIndicator();
+    }
+  }, 15000);
+
+  enforceAdminVsBuilderVisibility();
+  wireAllInteractiveButtons();
+})();
+</script>
 
 </body>
 </html>
