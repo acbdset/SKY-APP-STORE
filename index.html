@@ -6414,6 +6414,60 @@ index.html
   }, 20000);
 })();
 </script>
+<script>
+(function SkySafeVoiceSupportEngine() {
+  if (window.__SKY_SAFE_VOICE_LOADED__) return;
+  window.__SKY_SAFE_VOICE_LOADED__ = true;
+
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  window.SkyVoiceSupport = {
+    isSupported: Boolean(SpeechRec),
+    createRecognizer(lang = "en-NG") {
+      if (!SpeechRec) return null;
+      try {
+        const rec = new SpeechRec();
+        rec.lang = lang;
+        rec.interimResults = false;
+        rec.maxAlternatives = 1;
+        return rec;
+      } catch (_) {
+        return null;
+      }
+    },
+    startSafeVoiceInput(targetInputId, lang = "en-NG") {
+      const rec = this.createRecognizer(lang);
+      if (!rec) {
+        if (typeof showCustomNotice === "function") {
+          showCustomNotice(
+            "Voice Recognition Kò Sí Níbí Yìí",
+            "Browser tàbí WebView yìí kò ṣàtìlẹ́yìn fún Web Speech API. Jọwọ tẹ ọ̀rọ̀ rẹ sínú àpótí náà tàbí ṣí i nínú browser tí ó ní speech engine."
+          );
+        }
+        return false;
+      }
+      try {
+        rec.onresult = (event) => {
+          const transcript = event?.results?.[0]?.[0]?.transcript || "";
+          const el = document.getElementById(targetInputId);
+          if (el && transcript) {
+            el.value = el.value ? `${el.value} ${transcript}`.trim() : transcript;
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+        };
+        rec.onerror = () => {
+          if (typeof showCustomNotice === "function") {
+            showCustomNotice("Ìṣòro Ohùn", "Kò lè gbọ́ ohùn dáadáa lọ́wọ́lọ́wọ́. Jọwọ gbìyànjú lẹ́ẹ̀kan sí i tàbí tẹ ọ̀rọ̀ sínú àpótí.");
+          }
+        };
+        rec.start();
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+  };
+})();
+</script>
 
 </body>
 </html>
