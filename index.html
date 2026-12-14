@@ -6548,6 +6548,147 @@ index.html
   setInterval(pauseHiddenOrOffscreenMedia, 5000);
 })();
 </script>
+<script>
+(function SkyStorageAndBackupGuardEngine() {
+  if (window.__SKY_STORAGE_BACKUP_GUARD_LOADED__) return;
+  window.__SKY_STORAGE_BACKUP_GUARD_LOADED__ = true;
+
+  const memoryFallbackStore = new Map();
+
+  function safeSetItem(key, value) {
+    const strVal = typeof value === "string" ? value : JSON.stringify(value);
+    memoryFallbackStore.set(String(key), strVal);
+    try {
+      window.localStorage.setItem(String(key), strVal);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function safeGetItem(key, fallback = null) {
+    const k = String(key);
+    try {
+      const raw = window.localStorage.getItem(k);
+      if (raw !== null && raw !== undefined) {
+        memoryFallbackStore.set(k, raw);
+        return raw;
+      }
+    } catch (_) {}
+    return memoryFallbackStore.has(k) ? memoryFallbackStore.get(k) : fallback;
+  }
+
+  function safeParseJSON(raw, fallback = null) {
+    if (typeof raw !== "string" || !raw.trim()) return fallback;
+    try {
+      return JSON.parse(raw);
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  window.SkyStorageGuard = {
+    safeSetItem,
+    safeGetItem,
+    safeParseJSON,
+    backupSnapshot() {
+      try {
+        const snap = {
+          ts: Date.now(),
+          storeUser: window.storeUser || null,
+          currentBuilder: window.currentBuilder || window.activeBuilder || null,
+          broadcastsCount: Array.isArray(window.storeBroadcasts) ? window.storeBroadcasts.length : 0
+        };
+        safeSetItem("SKY_APP_STORE_SAFE_SNAPSHOT", snap);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+  };
+
+  setInterval(() => {
+    try {
+      window.SkyStorageGuard.backupSnapshot();
+    } catch (_) {}
+  }, 15000);
+})();
+
+(function SkyOfflineRetryQueueEngine() {
+  if (window.__SKY_OFFLINE_RETRY_QUEUE_LOADED__) return;
+  window.__SKY_OFFLINE_RETRY_QUEUE_LOADED__ = true;
+
+  const retryQueue = [];
+  let isFlushing = false;
+
+  function enqueueTask(taskFn, label = "sync-task") {
+    if (typeof taskFn !== "function") return false;
+    retryQueue.push({
+      fn: taskFn,
+      label,
+      attempts: 0,
+      addedAt: Date.now()
+    });
+    if (navigator.onLine !== false) {
+      flushQueue();
+    }
+    return true;
+  }
+
+  async function flushQueue() {
+    if (isFlushing || retryQueue.length === 0) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+
+    isFlushing = true;
+    try {
+      const count = retryQueue.length;
+      for (let i = 0; i < count; i++) {
+        const item = retryQueue.shift();
+        if (!item || typeof item.fn !== "function") continue;
+        try {
+          const result = await item.fn();
+          if (result === false && item.attempts < 3) {
+            item.attempts += 1;
+            retryQueue.push(item);
+          }
+        } catch (_) {
+          if (item.attempts < 3) {
+            item.attempts += 1;
+            retryQueue.push(item);
+          }
+        }
+      }
+    } finally {
+      isFlushing = false;
+    }
+  }
+
+  window.SkyRetryQueue = {
+    enqueue: enqueueTask,
+    flush: flushQueue,
+    pendingCount() {
+      return retryQueue.length;
+    }
+  };
+
+  window.addEventListener("online", () => {
+    flushQueue();
+    try {
+      if (typeof SkySupabaseSync !== "undefined" && SkySupabaseSync.isConfigured && SkySupabaseSync.isConfigured()) {
+        if (typeof SkySupabaseSync.syncAll === "function") {
+          SkySupabaseSync.syncAll().catch(() => {});
+        }
+      }
+    } catch (_) {}
+  });
+
+  setInterval(() => {
+    if (typeof navigator !== "undefined" && navigator.onLine !== false && retryQueue.length > 0) {
+      flushQueue();
+    }
+  }, 12000);
+})();
+</script>
 
 </body>
 </html>
