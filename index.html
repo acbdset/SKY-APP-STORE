@@ -6468,6 +6468,86 @@ index.html
   };
 })();
 </script>
+<script>
+(function SkyMobileMediaGuardEngine() {
+  if (window.__SKY_MOBILE_MEDIA_GUARD_LOADED__) return;
+  window.__SKY_MOBILE_MEDIA_GUARD_LOADED__ = true;
+
+  function tuneMediaElement(el) {
+    if (!el || typeof el.pause !== "function") return;
+    try {
+      el.setAttribute("playsinline", "");
+      el.setAttribute("webkit-playsinline", "");
+      if (!el.getAttribute("preload")) {
+        el.setAttribute("preload", "metadata");
+      }
+    } catch (_) {}
+  }
+
+  function scanAndTuneAllMedia() {
+    const mediaList = document.querySelectorAll("video, audio");
+    mediaList.forEach(tuneMediaElement);
+  }
+
+  function pauseHiddenOrOffscreenMedia() {
+    const mediaList = document.querySelectorAll("video, audio");
+    mediaList.forEach((el) => {
+      try {
+        if (document.hidden) {
+          if (!el.paused) el.pause();
+          return;
+        }
+        const rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+        const isHiddenStyle =
+          el.offsetParent === null &&
+          getComputedStyle(el).position !== "fixed";
+
+        const isOffscreen =
+          rect &&
+          (rect.bottom < -120 || rect.top > (window.innerHeight || 800) + 120);
+
+        if ((isHiddenStyle || isOffscreen) && !el.paused) {
+          el.pause();
+        }
+      } catch (_) {}
+    });
+  }
+
+  document.addEventListener("play", (ev) => {
+    const current = ev.target;
+    if (!current || !/^(VIDEO|AUDIO)$/i.test(current.tagName)) return;
+    tuneMediaElement(current);
+
+    document.querySelectorAll("video, audio").forEach((other) => {
+      if (other !== current) {
+        try {
+          if (!other.paused) other.pause();
+        } catch (_) {}
+      }
+    });
+  }, true);
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      pauseHiddenOrOffscreenMedia();
+    }
+  });
+
+  window.addEventListener("scroll", pauseHiddenOrOffscreenMedia, { passive: true });
+  window.addEventListener("resize", pauseHiddenOrOffscreenMedia, { passive: true });
+
+  const observer = new MutationObserver(() => {
+    scanAndTuneAllMedia();
+  });
+
+  if (document.body) {
+    observer.observe(document.body, { childList: true, subtree: true });
+  }
+
+  scanAndTuneAllMedia();
+  setInterval(pauseHiddenOrOffscreenMedia, 5000);
+})();
+</script>
 
 </body>
 </html>
