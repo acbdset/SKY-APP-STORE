@@ -1,100 +1,36 @@
-name: Sky App Store - Build Android APK & Windows EXE
+name: SKY APP STORE 2X — Live Web & Package Workflow
 
 on:
   push:
-    branches: [ "main", "master" ]
-    tags: [ "v*" ]
+    branches:
+      - main
   workflow_dispatch:
-    inputs:
-      release_tag:
-        description: "Release tag (e.g. v1.0.0)"
-        required: false
-        default: "latest-build"
-
-permissions:
-  contents: write
 
 jobs:
-  build-android-and-windows:
+  build-and-package:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build web bundle
-        run: npm run build
-
-      # --- ANDROID (.apk) ---
-      - name: Setup Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: "temurin"
-          java-version: "17"
-
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Sync & Build Android APK
+      - name: Validate core store files (index.html, manifest.json, sw.js)
         run: |
-          if [ -d "android" ]; then
-            npx cap sync android
-            cd android
-            chmod +x gradlew
-            ./gradlew assembleDebug
-          else
-            echo "No android folder found; skipping Android APK build."
-          fi
+          test -f "index.html" || { echo "Missing index.html"; exit 1; }
+          test -f "manifest.json" || { echo "Missing manifest.json"; exit 1; }
+          test -f "sw.js" || { echo "Missing sw.js"; exit 1; }
+          node -e "JSON.parse(require('fs').readFileSync('manifest.json', 'utf8')); console.log('manifest.json valid');"
+          node -c sw.js && echo "sw.js syntax valid"
 
-      # --- WINDOWS (.exe via Tauri cross-compile / bundler) ---
-      - name: Setup Rust toolchain & Windows target
+      - name: Assemble live distribution bundle
         run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-          echo "$HOME/.cargo/bin" >> $GITHUB_PATH
-          rustup target add x86_64-pc-windows-gnu || true
+          mkdir -p dist-sky-2x
+          cp index.html dist-sky-2x/index.html
+          cp manifest.json dist-sky-2x/manifest.json
+          cp sw.js dist-sky-2x/sw.js
+          ls -la dist-sky-2x
 
-      - name: Install Linux & MinGW deps for Tauri
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev mingw-w64
-
-      - name: Build Windows EXE (Tauri)
-        run: |
-          if [ -d "src-tauri" ]; then
-            npx tauri build --target x86_64-pc-windows-gnu || npx tauri build
-          else
-            echo "No src-tauri folder found; skipping Tauri EXE build."
-          fi
-
-      - name: Collect build artifacts into dist-binaries
-        run: |
-          mkdir -p dist-binaries
-          find . -path "./node_modules" -prune -o -type f -name "*.apk" -exec cp {} dist-binaries/ \;
-          find . -path "./node_modules" -prune -o -type f -name "*.exe" -exec cp {} dist-binaries/ \;
-          ls -lh dist-binaries/
-
-      - name: Upload GitHub Actions Artifacts
+      - name: Upload live bundle artifact
         uses: actions/upload-artifact@v4
         with:
-          name: sky-app-store-binaries
-          path: dist-binaries/*
-          if-no-files-found: ignore
-
-      - name: Publish APK & EXE to GitHub Release
-        uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
-        with:
-          tag_name: ${{ github.event.inputs.release_tag || github.ref_name }}
-          name: "Sky App Store Build (${{ github.event.inputs.release_tag || github.ref_name }})"
-          files: dist-binaries/*
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          name: sky-app-store-2x-bundle
+          path: dist-sky-2x/*
