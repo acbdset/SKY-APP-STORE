@@ -6247,6 +6247,173 @@ index.html
   wireAllInteractiveButtons();
 })();
 </script>
+<script>
+(function SkyTargetedAndCapturedPopupEngine() {
+  if (window.__SKY_TARGETED_POPUP_LOADED__ || window.__SKY_POPUP_TARGET_CAPTURE_LOADED__) return;
+  window.__SKY_TARGETED_POPUP_LOADED__ = true;
+  window.__SKY_POPUP_TARGET_CAPTURE_LOADED__ = true;
+
+  function normalizeKey(v) {
+    return String(v || "").trim().toLowerCase();
+  }
+
+  function cleanTargetValue(raw) {
+    const val = normalizeKey(raw);
+    if (!val || val === "all" || val === "global" || val === "everyone" || val === "*") {
+      return "ALL";
+    }
+    return val;
+  }
+
+  function getCurrentViewerKeys() {
+    const keys = new Set();
+    try {
+      const u = window.storeUser || {};
+      if (u.email) keys.add(normalizeKey(u.email));
+      if (u.name) keys.add(normalizeKey(u.name));
+    } catch (_) {}
+    try {
+      const b = window.currentBuilder || window.activeBuilder || {};
+      if (b.email) keys.add(normalizeKey(b.email));
+      if (b.builder_email) keys.add(normalizeKey(b.builder_email));
+    } catch (_) {}
+    return keys;
+  }
+
+  function isBroadcastForCurrentViewer(item) {
+    if (!item || typeof item !== "object") return false;
+    try {
+      if (typeof window.isAdminLoggedIn === "function" && window.isAdminLoggedIn()) {
+        return true;
+      }
+    } catch (_) {}
+
+    const rawTarget = item.target_key ?? item.targetKey ?? item.target ?? item.recipient ?? "ALL";
+    const target = normalizeKey(rawTarget);
+    if (!target || target === "all" || target === "global" || target === "*") {
+      return true;
+    }
+
+    const viewerKeys = getCurrentViewerKeys();
+    return viewerKeys.has(target);
+  }
+
+  function filterBroadcastArray(list) {
+    if (!Array.isArray(list)) return [];
+    return list.filter(isBroadcastForCurrentViewer);
+  }
+
+  function findTargetInputElement() {
+    const selectors = [
+      "#popupTargetInput",
+      "#broadcastTargetInput",
+      "#targetEmailInput",
+      "#popupRecipientInput",
+      "input[name*='target' i]",
+      "input[id*='target' i]",
+      "input[placeholder*='target' i]",
+      "input[placeholder*='email' i]",
+      "select[id*='target' i]",
+      "select[name*='target' i]"
+    ];
+    for (const sel of selectors) {
+      const el = document.querySelector(sel);
+      if (el && typeof el.value === "string") return el;
+    }
+    return null;
+  }
+
+  function attachTargetToLatestBroadcast() {
+    const inp = findTargetInputElement();
+    const chosenTarget = cleanTargetValue(inp ? inp.value : "ALL");
+
+    [window.storeBroadcasts, window.adminPopups].forEach(arr => {
+      if (Array.isArray(arr) && arr.length > 0) {
+        const last = arr[arr.length - 1];
+        if (last && typeof last === "object") {
+          last.target_key = chosenTarget;
+          last.targetKey = chosenTarget;
+          if (!last.target) last.target = chosenTarget;
+        }
+      }
+    });
+    return chosenTarget;
+  }
+
+  async function pushBroadcastGlobalSpread(broadcastObj) {
+    try {
+      if (typeof SkySupabaseSync === "undefined" || !SkySupabaseSync.isConfigured()) return false;
+      if (typeof SkySupabaseSync.upsertBroadcast === "function" && broadcastObj) {
+        await SkySupabaseSync.upsertBroadcast(broadcastObj).catch(() => false);
+      }
+      if (typeof SkySupabaseSync.syncAll === "function") {
+        await SkySupabaseSync.syncAll().catch(() => false);
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  if (typeof window.renderAdminPopupForUser === "function") {
+    const origPopupRender = window.renderAdminPopupForUser;
+    window.renderAdminPopupForUser = function () {
+      const hadBroadcasts = Array.isArray(window.storeBroadcasts);
+      const snapshot = hadBroadcasts ? window.storeBroadcasts.slice() : null;
+      const hadPopups = Array.isArray(window.adminPopups);
+      const popupSnapshot = hadPopups ? window.adminPopups.slice() : null;
+
+      try {
+        if (hadBroadcasts) {
+          window.storeBroadcasts = filterBroadcastArray(snapshot);
+        }
+        if (hadPopups) {
+          window.adminPopups = filterBroadcastArray(popupSnapshot);
+        }
+        return origPopupRender.apply(this, arguments);
+      } finally {
+        if (hadBroadcasts && snapshot) {
+          window.storeBroadcasts = snapshot;
+        }
+        if (hadPopups && popupSnapshot) {
+          window.adminPopups = popupSnapshot;
+        }
+      }
+    };
+  }
+
+  ["publishAdminBroadcast", "savePopupBroadcast", "sendPopupBroadcast", "createPopupBroadcast"].forEach(fnName => {
+    if (typeof window[fnName] === "function") {
+      const origFn = window[fnName];
+      window[fnName] = async function () {
+        const res = await origFn.apply(this, arguments);
+        const target = attachTargetToLatestBroadcast();
+        try {
+          if (typeof persistAll === "function") persistAll();
+          const latest = Array.isArray(window.storeBroadcasts) && window.storeBroadcasts.length
+            ? { ...window.storeBroadcasts[window.storeBroadcasts.length - 1], target_key: target }
+            : null;
+          await pushBroadcastGlobalSpread(latest);
+          if (typeof window.renderAdminPopupForUser === "function") {
+            window.renderAdminPopupForUser();
+          }
+        } catch (_) {}
+        return res;
+      };
+    }
+  });
+
+  setInterval(() => {
+    if (typeof SkySupabaseSync !== "undefined" && SkySupabaseSync.isConfigured() && typeof SkySupabaseSync.syncAll === "function") {
+      SkySupabaseSync.syncAll().then(() => {
+        if (typeof window.renderAdminPopupForUser === "function") {
+          window.renderAdminPopupForUser();
+        }
+      }).catch(() => {});
+    }
+  }, 20000);
+})();
+</script>
 
 </body>
 </html>
