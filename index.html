@@ -3441,6 +3441,124 @@ document.addEventListener("DOMContentLoaded", () => {
   }, true);
 })();
 </script>
+<script>
+(function () {
+  const STORAGE_SOURCES_KEY = 'sky_release_sources_v1';
+  const DEFAULT_SOURCES = {
+    android: 'https://github.com/acbdset/SKY-APP-STORE/releases/latest/download/sky-app-store.apk',
+    sol: 'https://github.com/acbdset/SKY-APP-STORE/releases/latest/download/sky-app-store-sol.zip'
+  };
+
+  function isSafeUrl(url) {
+    try {
+      const u = new URL(String(url || '').trim());
+      return u.protocol === 'https:' || u.protocol === 'http:';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function loadSources() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_SOURCES_KEY) || '{}');
+      return Object.assign({}, DEFAULT_SOURCES, saved || {});
+    } catch (e) {
+      return Object.assign({}, DEFAULT_SOURCES);
+    }
+  }
+
+  function getSavedProof(platform) {
+    try {
+      const raw = localStorage.getItem('sky_paid_proof_' + platform);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && parsed.verified ? parsed : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function saveProof(platform, proof) {
+    try {
+      if (proof && proof.verified) {
+        localStorage.setItem('sky_paid_proof_' + platform, JSON.stringify({
+          verified: true,
+          ref: String(proof.ref || Date.now()),
+          ts: Date.now()
+        }));
+      }
+    } catch (e) {}
+  }
+
+  async function checkLinkAvailable(url) {
+    try {
+      const res = await fetch(url, { method: 'HEAD', mode: 'cors', cache: 'no-store' });
+      return res.ok;
+    } catch (e) {
+      // Some hosts (e.g. GitHub releases/CDN or opaque redirects) block CORS HEAD; allow direct fallback.
+      return true;
+    }
+  }
+
+  function triggerDownload(url) {
+    try {
+      const a = document.createElement('a');
+      a.href = url;
+      a.setAttribute('download', '');
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => a.remove(), 1000);
+    } catch (e) {
+      window.location.href = url;
+    }
+  }
+
+  // Register or update download URLs from ANY platform (Supabase, Render, R2, S3, builder catalog, etc.)
+  window.skySetReleaseSources = function (sourcesMap) {
+    if (!sourcesMap || typeof sourcesMap !== 'object') return false;
+    const current = loadSources();
+    for (const [k, v] of Object.entries(sourcesMap)) {
+      if (isSafeUrl(v)) current[String(k).trim().toLowerCase()] = String(v).trim();
+    }
+    try {
+      localStorage.setItem(STORAGE_SOURCES_KEY, JSON.stringify(current));
+    } catch (e) {}
+    return true;
+  };
+
+  window.skyDownloadPaidApp = async function (platform, paidProof, options) {
+    const key = String(platform || 'android').trim().toLowerCase();
+    const sources = loadSources();
+    const candidateUrl =
+      (options && options.url) ||
+      (paidProof && paidProof.downloadUrl) ||
+      sources[key];
+
+    if (!isSafeUrl(candidateUrl)) {
+      alert('Valid download URL not configured for this platform.');
+      return false;
+    }
+
+    const activeProof = (paidProof && paidProof.verified) ? paidProof : getSavedProof(key);
+    if (!activeProof || !activeProof.verified) {
+      alert('Payment verification required before download.');
+      return false;
+    }
+
+    const ok = await checkLinkAvailable(candidateUrl);
+    if (!ok) {
+      alert('Release file is currently unavailable (404/offline). Please update the source URL.');
+      return false;
+    }
+
+    saveProof(key, activeProof);
+    triggerDownload(candidateUrl);
+    return true;
+  };
+})();
+</script>
 
 </body>
     </html>
