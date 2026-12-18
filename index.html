@@ -3377,6 +3377,32 @@ document.addEventListener("DOMContentLoaded", () => {
   };
 })();
 </script>
+<script>
+(function () {
+  const OWNER_EMAIL = 'skyappstore01@gmail.com';
+
+  function lockRegisterButton() {
+    document.querySelectorAll('button').forEach((btn) => {
+      const txt = (btn.textContent || '').trim().toLowerCase();
+      if (txt === 'register') {
+        btn.style.display = 'none';
+        btn.disabled = true;
+      }
+    });
+
+    const emailInput = document.getElementById('skyAccdEmail');
+    if (emailInput) {
+      emailInput.value = OWNER_EMAIL;
+      emailInput.readOnly = true;
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', lockRegisterButton);
+  const obs = new MutationObserver(lockRegisterButton);
+  obs.observe(document.documentElement, { childList: true, subtree: true });
+  setTimeout(lockRegisterButton, 400);
+})();
+</script>
 
 </body>
     </html>
