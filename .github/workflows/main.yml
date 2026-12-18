@@ -6,6 +6,9 @@ on:
       - main
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-and-package:
     runs-on: ubuntu-latest
@@ -13,20 +16,75 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Validate core store files (index.html, manifest.json, sw.js)
+      - name: Validate core store files, JSON config & manifest
         run: |
+          set -euo pipefail
           test -f "index.html" || { echo "Missing index.html"; exit 1; }
           test -f "manifest.json" || { echo "Missing manifest.json"; exit 1; }
           test -f "sw.js" || { echo "Missing sw.js"; exit 1; }
-          node -e "JSON.parse(require('fs').readFileSync('manifest.json', 'utf8')); console.log('manifest.json valid');"
-          node -c sw.js && echo "sw.js syntax valid"
+          test -f "sky-store-config.json" || { echo "Missing sky-store-config.json"; exit 1; }
+          test -f "IMG-20261215-WA0005.jpg" || { echo "Missing IMG-20261215-WA0005.jpg"; exit 1; }
 
-      - name: Assemble live distribution bundle
+          node -e '
+            const fs = require("fs");
+            const manifest = JSON.parse(fs.readFileSync("manifest.json", "utf8"));
+            const cfg = JSON.parse(fs.readFileSync("sky-store-config.json", "utf8"));
+
+            if (!Array.isArray(manifest.icons) || manifest.icons.length === 0) {
+              throw new Error("manifest.json missing icons");
+            }
+            if (manifest.start_url !== cfg.pwa.startUrl) {
+              throw new Error("start_url mismatch between manifest.json and sky-store-config.json");
+            }
+            if (!cfg.runtime || cfg.runtime.downloadHandler !== "window.skyHandleRealDownload") {
+              throw new Error("Invalid runtime.downloadHandler in sky-store-config.json");
+            }
+            for (const file of cfg.workflowContract.requiredFiles) {
+              if (!fs.existsSync(file)) {
+                throw new Error("Missing required file: " + file);
+              }
+            }
+            console.log("SKY 2X validation passed:", cfg.edition);
+          '
+
+          node -c sw.js && echo "sw.js syntax valid"
+          grep -q "skyHandleRealDownload" index.html && echo "Download handler verified"
+          grep -q "SkyButtonShield" index.html && echo "Button shield verified"
+
+      - name: Assemble live distribution bundle & phone download index
         run: |
+          set -euo pipefail
+          rm -rf dist-sky-2x
           mkdir -p dist-sky-2x
+
           cp index.html dist-sky-2x/index.html
           cp manifest.json dist-sky-2x/manifest.json
+          cp sky-store-config.json dist-sky-2x/sky-store-config.json
           cp sw.js dist-sky-2x/sw.js
+          cp IMG-20261215-WA0005.jpg dist-sky-2x/IMG-20261215-WA0005.jpg
+
+          node -e '
+            const fs = require("fs");
+            const crypto = require("crypto");
+            const cfg = JSON.parse(fs.readFileSync("sky-store-config.json", "utf8"));
+            const files = cfg.workflowContract.requiredFiles;
+            const manifestOut = {
+              edition: cfg.edition,
+              repository: `${cfg.repository.owner}/${cfg.repository.name}`,
+              branch: cfg.repository.branch,
+              generatedAt: new Date().toISOString(),
+              files: files.map((f) => {
+                const buf = fs.readFileSync(f);
+                return {
+                  file: f,
+                  bytes: buf.length,
+                  sha256: crypto.createHash("sha256").update(buf).digest("hex")
+                };
+              })
+            };
+            fs.writeFileSync("dist-sky-2x/release-manifest.json", JSON.stringify(manifestOut, null, 2));
+          '
+
           ls -la dist-sky-2x
 
       - name: Upload live bundle artifact
@@ -34,3 +92,4 @@ jobs:
         with:
           name: sky-app-store-2x-bundle
           path: dist-sky-2x/*
+          if-no-files-found: error
