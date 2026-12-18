@@ -1,25 +1,52 @@
 {
-  "name": "SKY APP STORE — 2X Live Engine",
+  "name": "SKY APP STORE (2X Power Edition)",
   "short_name": "SKY APP STORE",
-  "description": "Universal App, APK & EXE Hub with Daily Live Engine and Supabase SQL Sync",
+  "description": "Universal Web App & APK Hub with PWA support, Builder Dashboard, Supabase sync, and custom PNG app icons.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#0b1120",
-  "theme_color": "#0b1120",
+  "background_color": "#07192f",
+  "theme_color": "#07192f",
+  "lang": "en",
   "icons": [
     {
-      "src": "./IMG-20261215-WA0005.jpg?v=3",
+      "src": "./IMG-20261215-WA0005.jpg",
       "sizes": "192x192",
       "type": "image/jpeg",
       "purpose": "any"
     },
     {
-      "src": "./IMG-20261215-WA0005.jpg?v=3",
+      "src": "./IMG-20261215-WA0005.jpg",
       "sizes": "512x512",
       "type": "image/jpeg",
-      "purpose": "any"
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Open Store",
+      "short_name": "Store",
+      "url": "./index.html#store",
+      "icons": [
+        {
+          "src": "./IMG-20261215-WA0005.jpg",
+          "sizes": "192x192",
+          "type": "image/jpeg"
+        }
+      ]
+    },
+    {
+      "name": "Builder Dashboard",
+      "short_name": "Builder",
+      "url": "./index.html#builder",
+      "icons": [
+        {
+          "src": "./IMG-20261215-WA0005.jpg",
+          "sizes": "192x192",
+          "type": "image/jpeg"
+        }
+      ]
     }
   ]
 }
