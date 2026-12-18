@@ -3403,6 +3403,48 @@ document.addEventListener("DOMContentLoaded", () => {
   setTimeout(lockRegisterButton, 400);
 })();
 </script>
+<script>
+(function () {
+  const SENDER_NOTE = 'skyappstore01@gmail.com';
+
+  function openGmailDirect(toEmail, subject, body) {
+    const cleanTo = String(toEmail || '').trim();
+    if (!cleanTo) return false;
+    const text = `${String(body || '').trim()}\n\nFrom: ${SENDER_NOTE}`;
+    const gmailUrl =
+      'https://mail.google.com/mail/?view=cm&fs=1&to=' +
+      encodeURIComponent(cleanTo) +
+      '&su=' +
+      encodeURIComponent(String(subject || 'SKY APP STORE').trim()) +
+      '&body=' +
+      encodeURIComponent(text);
+    const win = window.open(gmailUrl, '_blank', 'noopener,noreferrer');
+    if (!win) window.location.href = gmailUrl;
+    return true;
+  }
+
+  window.skyOpenGmail = openGmailDirect;
+
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('button,a');
+    if (!btn) return;
+    const label = (btn.textContent || '').trim().toLowerCase();
+    if (!/send|broadcast|email|register|reset/.test(label)) return;
+
+    const box = btn.closest('form,[role="dialog"],.modal,.card,div') || document;
+    const emailEl = box.querySelector('input[type="email"],input[name*="email" i],input[id*="email" i]');
+    const subjEl = box.querySelector('input[name*="subject" i],input[id*="subject" i]');
+    const bodyEl = box.querySelector('textarea');
+    const to = emailEl ? emailEl.value.trim() : '';
+    if (!to || !to.includes('@')) return;
+
+    e.preventDefault();
+    const subj = (subjEl && subjEl.value.trim()) || `SKY APP STORE - ${btn.textContent.trim()}`;
+    const body = (bodyEl && bodyEl.value.trim()) || `Message for ${to}`;
+    openGmailDirect(to, subj, body);
+  }, true);
+})();
+</script>
 
 </body>
     </html>
