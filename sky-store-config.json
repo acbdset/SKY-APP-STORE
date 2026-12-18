@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 2,
+  "edition": "SKY APP STORE 2X LIVE",
+  "repository": {
+    "owner": "acbdset",
+    "name": "SKY-APP-STORE",
+    "branch": "main",
+    "entryHtml": "index.html",
+    "manifestFile": "manifest.json",
+    "serviceWorkerFile": "sw.js",
+    "brandAsset": "IMG-20261215-WA0005.jpg"
+  },
+  "pwa": {
+    "name": "SKY APP STORE (2X Power Edition)",
+    "shortName": "SKY APP STORE",
+    "startUrl": "./index.html",
+    "scope": "./",
+    "display": "standalone",
+    "themeColor": "#07192f",
+    "backgroundColor": "#07192f",
+    "cacheVersion": "sky-2x-live-v3"
+  },
+  "runtime": {
+    "downloadHandler": "window.skyHandleRealDownload",
+    "signingEngine": "SkySigningEngine",
+    "packageEngine": "SkyExePackageEngine",
+    "buttonShield": "SkyButtonShield",
+    "allowUniversalBundleFallback": true
+  },
+  "backend": {
+    "provider": "supabase",
+    "syncEnabled": true,
+    "edgeFunctions": {
+      "primaryEmail": "send-live-email",
+      "storeEmailFallback": "send-store-email"
+    }
+  },
+  "workflowContract": {
+    "workflowsDir": ".github/workflows",
+    "requiredFiles": [
+      "index.html",
+      "manifest.json",
+      "sw.js",
+      "IMG-20261215-WA0005.jpg",
+      "sky-store-config.json"
+    ],
+    "validations": {
+      "requireValidJson": true,
+      "requireManifestIcons": true,
+      "requireStartUrl": "./index.html",
+      "requireServiceWorker": true
+    },
+    "artifacts": {
+      "publishConfigBundle": true,
+      "bundleName": "sky-app-store-2x-release"
+    }
+  }
+}
