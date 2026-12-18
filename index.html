@@ -2985,5 +2985,176 @@
             }
         })();
     </script>
+    <!-- SKY 2X Auth & Registration Modal -->
+<div id="skyAuthModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;align-items:center;justify-content:center;padding:16px;">
+  <div style="background:#fff;color:#111;width:100%;max-width:420px;border-radius:16px;padding:20px;position:relative;font-family:system-ui,sans-serif;">
+    <button id="skyCloseAuthModal" type="button" aria-label="Close" style="position:absolute;top:12px;right:12px;border:none;background:#f1f5f9;width:32px;height:32px;border-radius:999px;font-weight:700;cursor:pointer;">×</button>
+
+    <div style="display:flex;gap:8px;margin-bottom:16px;">
+      <button id="skyTabRegister" type="button" style="flex:1;padding:10px;border-radius:10px;border:1px solid #cbd5e1;background:#0f172a;color:#fff;font-weight:700;cursor:pointer;">Register</button>
+      <button id="skyTabReset" type="button" style="flex:1;padding:10px;border-radius:10px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-weight:700;cursor:pointer;">Reset Password</button>
+    </div>
+
+    <!-- Registration Form -->
+    <form id="skyRegisterForm" style="display:flex;flex-direction:column;gap:10px;">
+      <h3 style="margin:0 0 4px;">Create Account (User / Builder)</h3>
+      <label style="font-size:13px;font-weight:600;">Role</label>
+      <select id="skyRegRole" style="padding:10px;border-radius:10px;border:1px solid #cbd5e1;">
+        <option value="user">User</option>
+        <option value="builder">Builder</option>
+      </select>
+
+      <input id="skyRegBuilderName" type="text" placeholder="Builder / Display Name (optional)" style="padding:10px;border-radius:10px;border:1px solid #cbd5e1;" />
+      <input id="skyRegEmail" type="email" required placeholder="Email address" style="padding:10px;border-radius:10px;border:1px solid #cbd5e1;" />
+      <input id="skyRegPassword" type="password" required minlength="8" placeholder="Password (min 8 chars)" style="padding:10px;border-radius:10px;border:1px solid #cbd5e1;" />
+
+      <button type="submit" style="padding:12px;border-radius:10px;border:none;background:#1d4ed8;color:#fff;font-weight:700;cursor:pointer;">
+        Register &amp; Notify Admin
+      </button>
+    </form>
+
+    <!-- Reset Password Form -->
+    <form id="skyResetForm" style="display:none;flex-direction:column;gap:10px;">
+      <h3 style="margin:0 0 4px;">Reset Password</h3>
+      <input id="skyResetEmail" type="email" required placeholder="Registered email address" style="padding:10px;border-radius:10px;border:1px solid #cbd5e1;" />
+      <button type="submit" style="padding:12px;border-radius:10px;border:none;background:#0f172a;color:#fff;font-weight:700;cursor:pointer;">
+        Send Reset Link
+      </button>
+    </form>
+
+    <p id="skyAuthStatus" style="margin:12px 0 0;font-size:13px;color:#334155;"></p>
+  </div>
+</div>
+    <script>
+const SKY_SUPABASE_URL = window.SKY_SUPABASE_URL || ""; // f.a. https://xxxx.supabase.co
+const SKY_SUPABASE_ANON_KEY = window.SKY_SUPABASE_ANON_KEY || "";
+
+async function skyDispatchRegistrationEmails({ userEmail, userPassword, role, builderName, adminEmail }) {
+  const payload = {
+    event: "user_registered",
+    role, // "user" | "builder"
+    userEmail,
+    builderName: builderName || "",
+    adminEmail: adminEmail || "skyappStore01@gmail.com",
+    // Ààbò: má ṣe fi plain-text password ránṣẹ́ ní production; lo one-time setup/reset link
+    hasTemporaryPassword: Boolean(userPassword),
+    resetHint: "Lo bọ́tìnì Reset Password tàbí Supabase recovery link láti ṣètò ọ̀rọ̀-aṣínà tirẹ.",
+    timestamp: new Date().toISOString()
+  };
+
+  const base = SKY_SUPABASE_URL ? SKY_SUPABASE_URL.replace(/\/+$/, "") : "";
+  const endpoint = `${base}/functions/v1/send-live-email`;
+  const fallbackEndpoint = `${base}/functions/v1/send-store-email`;
+
+  const headers = { "Content-Type": "application/json" };
+  if (SKY_SUPABASE_ANON_KEY) {
+    headers.apikey = SKY_SUPABASE_ANON_KEY;
+    headers.Authorization = `Bearer ${SKY_SUPABASE_ANON_KEY}`;
+  }
+
+  const sendTo = async (url) => {
+    const res = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        ...payload,
+        recipients: {
+          user: userEmail,
+          admin: payload.adminEmail
+        }
+      })
+    });
+    if (!res.ok) throw new Error("Email dispatch failed: " + res.status);
+    return res.json();
+  };
+
+  try {
+    return await sendTo(endpoint);
+  } catch (err) {
+    return await sendTo(fallbackEndpoint);
+  }
+}
+
+function skyOpenAuthModal(tab = "register") {
+  const modal = document.getElementById("skyAuthModal");
+  const regForm = document.getElementById("skyRegisterForm");
+  const resetForm = document.getElementById("skyResetForm");
+  const tabReg = document.getElementById("skyTabRegister");
+  const tabReset = document.getElementById("skyTabReset");
+  const statusEl = document.getElementById("skyAuthStatus");
+  if (!modal) return;
+
+  modal.style.display = "flex";
+  if (statusEl) statusEl.textContent = "";
+
+  const isReset = tab === "reset";
+  regForm.style.display = isReset ? "none" : "flex";
+  resetForm.style.display = isReset ? "flex" : "none";
+  tabReg.style.background = isReset ? "#f8fafc" : "#0f172a";
+  tabReg.style.color = isReset ? "#0f172a" : "#fff";
+  tabReset.style.background = isReset ? "#0f172a" : "#f8fafc";
+  tabReset.style.color = isReset ? "#fff" : "#0f172a";
+}
+
+window.skyOpenAuthModal = skyOpenAuthModal;
+
+document.addEventListener("DOMContentLoaded", () => {
+  const modal = document.getElementById("skyAuthModal");
+  const closeBtn = document.getElementById("skyCloseAuthModal");
+  const tabReg = document.getElementById("skyTabRegister");
+  const tabReset = document.getElementById("skyTabReset");
+  const regForm = document.getElementById("skyRegisterForm");
+  const resetForm = document.getElementById("skyResetForm");
+  const statusEl = document.getElementById("skyAuthStatus");
+
+  closeBtn?.addEventListener("click", () => { modal.style.display = "none"; });
+  tabReg?.addEventListener("click", () => skyOpenAuthModal("register"));
+  tabReset?.addEventListener("click", () => skyOpenAuthModal("reset"));
+
+  regForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const role = document.getElementById("skyRegRole").value;
+    const builderName = document.getElementById("skyRegBuilderName").value.trim();
+    const userEmail = document.getElementById("skyRegEmail").value.trim();
+    const userPassword = document.getElementById("skyRegPassword").value;
+
+    statusEl.textContent = "A ń forúkọsílẹ̀ àti fífi ìfitọ́ ránṣẹ́...";
+    try {
+      if (window.supabaseClient?.auth?.signUp) {
+        const { error } = await window.supabaseClient.auth.signUp({
+          email: userEmail,
+          password: userPassword,
+          options: { data: { role, builder_name: builderName } }
+        });
+        if (error) throw error;
+      }
+      await skyDispatchRegistrationEmails({ userEmail, userPassword, role, builderName });
+      statusEl.textContent = "Ìforúkọsílẹ̀ parí! A ti fi ìfitọ́ ránṣẹ́ sí olùlò àti Admin.";
+      regForm.reset();
+    } catch (err) {
+      statusEl.textContent = "Àṣìṣe: " + (err?.message || "Kò ṣeé parí.");
+    }
+  });
+
+  resetForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const email = document.getElementById("skyResetEmail").value.trim();
+    statusEl.textContent = "A ń fi ìjápọ̀ atunto ọ̀rọ̀-aṣínà ránṣẹ́...";
+    try {
+      if (window.supabaseClient?.auth?.resetPasswordForEmail) {
+        const { error } = await window.supabaseClient.auth.resetPasswordForEmail(email, {
+          redirectTo: window.location.origin + window.location.pathname
+        });
+        if (error) throw error;
+      }
+      statusEl.textContent = "Tí ìméèlì yìí bá wà nínú ètò, a ti fi ìjápọ̀ atunto ránṣẹ́.";
+      resetForm.reset();
+    } catch (err) {
+      statusEl.textContent = "Àṣìṣe: " + (err?.message || "Kò ṣeé ránṣẹ́.");
+    }
+  });
+});
+</script>
+
 </body>
     </html>
