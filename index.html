@@ -3408,20 +3408,16 @@ document.addEventListener("DOMContentLoaded", () => {
   const SENDER_NOTE = 'skyappstore01@gmail.com';
 
   function openGmailDirect(toEmail, subject, body) {
-    const cleanTo = String(toEmail || '').trim();
-    if (!cleanTo) return false;
-    const text = `${String(body || '').trim()}\n\nFrom: ${SENDER_NOTE}`;
-    const gmailUrl =
-      'https://mail.google.com/mail/?view=cm&fs=1&to=' +
-      encodeURIComponent(cleanTo) +
-      '&su=' +
-      encodeURIComponent(String(subject || 'SKY APP STORE').trim()) +
-      '&body=' +
-      encodeURIComponent(text);
-    const win = window.open(gmailUrl, '_blank', 'noopener,noreferrer');
-    if (!win) window.location.href = gmailUrl;
-    return true;
-  }
+  const to = String(toEmail || '').trim();
+  if (!to) return false;
+  const su = encodeURIComponent(String(subject || 'SKY APP STORE').trim());
+  const text = encodeURIComponent(`${String(body || '').trim()}\n\nFrom: skyappstore01@gmail.com`);
+  const webUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${su}&body=${text}`;
+  const mailtoUrl = `mailto:${encodeURIComponent(to)}?subject=${su}&body=${text}`;
+  const win = window.open(webUrl, '_blank', 'noopener,noreferrer');
+  if (!win) window.location.href = mailtoUrl;
+  return true;
+}
 
   window.skyOpenGmail = openGmailDirect;
 
