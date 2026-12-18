@@ -3154,7 +3154,54 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 });
-</script>
+(function skyInjectAccdResetButton() {
+  function attach() {
+    const unlockBtn = Array.from(document.querySelectorAll("button")).find(
+      (b) => b.textContent && b.textContent.trim().toLowerCase() === "unlock"
+    );
+    if (!unlockBtn) return;
+
+    const card = unlockBtn.closest("div");
+    if (!card || card.querySelector("#skyAccdResetBtn")) return;
+
+    const row = document.createElement("div");
+    row.style.cssText = "display:flex;gap:8px;margin-top:10px;";
+
+    const resetBtn = document.createElement("button");
+    resetBtn.id = "skyAccdResetBtn";
+    resetBtn.type = "button";
+    resetBtn.textContent = "Reset Password";
+    resetBtn.style.cssText =
+      "flex:1;padding:10px;border-radius:10px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-weight:700;cursor:pointer;";
+    resetBtn.onclick = () => {
+      if (typeof window.skyOpenAuthModal === "function") {
+        window.skyOpenAuthModal("reset");
+      }
+    };
+
+    const regBtn = document.createElement("button");
+    regBtn.type = "button";
+    regBtn.textContent = "Register";
+    regBtn.style.cssText =
+      "flex:1;padding:10px;border-radius:10px;border:none;background:#0f172a;color:#fff;font-weight:700;cursor:pointer;";
+    regBtn.onclick = () => {
+      if (typeof window.skyOpenAuthModal === "function") {
+        window.skyOpenAuthModal("register");
+      }
+    };
+
+    row.appendChild(resetBtn);
+    row.appendChild(regBtn);
+    unlockBtn.insertAdjacentElement("afterend", row);
+  }
+
+  const obs = new MutationObserver(attach);
+  obs.observe(document.body, { childList: true, subtree: true });
+  document.addEventListener("DOMContentLoaded", attach);
+  setTimeout(attach, 500);
+})();
+
+    </script>
 
 </body>
     </html>
