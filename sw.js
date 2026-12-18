@@ -1,79 +1,52 @@
-const CACHE_NAME = "sky-app-store-2x-v2";
+const CACHE_NAME = "sky-2x-live-v3";
 const CORE_ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
-  "./sw.js"
+  "./sky-store-config.json",
+  "./sw.js",
+  "./IMG-20261215-WA0005.jpg"
 ];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(CORE_ASSETS).catch(() => {});
-    })
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS))
   );
   self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
+    caches.keys().then((keys) =>
+      Promise.all(
         keys
           .filter((key) => key !== CACHE_NAME)
           .map((key) => caches.delete(key))
-      );
-    })
+      )
+    )
   );
   self.clients.claim();
 });
 
-self.addEventListener("message", (event) => {
-  if (event.data && event.data.type === "SKIP_WAITING") {
-    self.skipWaiting();
-  }
-});
-
 self.addEventListener("fetch", (event) => {
-  if (!event.request || event.request.method !== "GET") return;
-  const reqUrl = new URL(event.request.url);
+  if (event.request.method !== "GET") return;
 
-  if (reqUrl.origin !== self.location.origin) {
-    return;
-  }
-
-  const isHtmlRequest =
-    event.request.mode === "navigate" ||
-    reqUrl.pathname.endsWith("/") ||
-    reqUrl.pathname.endsWith("/index.html");
-
-  if (isHtmlRequest) {
-    event.respondWith(
-      fetch(event.request)
-        .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            const copy = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", copy)).catch(() => {});
-          }
-          return networkResponse;
-        })
-        .catch(() => caches.match("./index.html").then((cached) => cached || caches.match("./")))
-    );
-    return;
-  }
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
-      if (cachedResponse) return cachedResponse;
+    caches.match(event.request).then((cached) => {
+      if (cached) return cached;
       return fetch(event.request)
-        .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            const copy = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
+        .then((response) => {
+          if (!response || response.status !== 200 || response.type !== "basic") {
+            return response;
           }
-          return networkResponse;
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          return response;
         })
-        .catch(() => cachedResponse);
+        .catch(() => caches.match("./index.html"));
     })
   );
 });
