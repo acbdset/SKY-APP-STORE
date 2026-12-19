@@ -3075,6 +3075,132 @@ const headers = {
     return await sendTo(fallbackEndpoint);
   }
 }
+const SKY_REG_TIERS = {
+  user: "User Account",
+  builder: "Builder Account + ID Card",
+  partner: "Partner / Store Account",
+};
+
+function skyNormalizeRegTier(rawRole) {
+  const key = String(rawRole || "user").trim().toLowerCase();
+  if (key === "builder" || key === "developer") return "builder";
+  if (key === "partner" || key === "vendor" || key === "store" || key === "admin") return "partner";
+  return "user";
+}
+
+async function skyAutoSendRegistrationWelcome(account) {
+  const email = String(account?.email || "").trim();
+  if (!email || !email.includes("@")) return { ok: false, skipped: true };
+
+  const tierKey = skyNormalizeRegTier(account?.role || account?.accountType);
+  const accountType = account?.accountType || SKY_REG_TIERS[tierKey];
+  const displayName = account?.name || "SKY APP STORE User";
+
+  // Ààbò: kò sí plain-text password tàbí raw login userName nínú email payload
+  const maskedHandle = account?.username
+    ? `${String(account.username).slice(0, 2)}***`
+    : "Hidden for security";
+
+  const base = (
+    window.SKY_SUPABASE_URL ||
+    window.DEFAULT_SUPABASE_URL ||
+    "https://cdzskrxtbzniuwrjhfcs.supabase.co"
+  ).replace(/\/+$/, "");
+
+  const apiKey =
+    window.SKY_SUPABASE_ANON_KEY ||
+    window.DEFAULT_SUPABASE_ANON_KEY ||
+    window.DEFAULT_SUPABASE_PUBLISHABLE_KEY ||
+    "";
+
+  const endpoint = `${base}/functions/v1/send-email-`;
+
+  const payload = {
+    to: email,
+    subject: `Welcome to SKY APP STORE 2X — ${accountType}`,
+    text: [
+      "Welcome to SKY APP STORE 2X",
+      `Tier: ${tierKey}`,
+      `Type: ${accountType}`,
+      `Name: ${displayName}`,
+      `Email: ${email}`,
+      `Username: ${maskedHandle}`,
+      "Password: Hidden for your security (use Reset Password if needed)",
+    ].join("\n"),
+    html: `
+      <div style="font-family:Arial,sans-serif;line-height:1.5">
+        <h2>Welcome to SKY APP STORE 2X</h2>
+        <p><strong>Tier:</strong> ${escapeHtml(tierKey)}</p>
+        <p><strong>Type:</strong> ${escapeHtml(accountType)}</p>
+        <p><strong>Name:</strong> ${escapeHtml(displayName)}</p>
+        <p><strong>Email:</strong> ${escapeHtml(email)}</p>
+        <p><strong>Username:</strong> ${escapeHtml(maskedHandle)}</p>
+        <p><strong>Password:</strong> Hidden for your security.</p>
+      </div>
+    `,
+  };
+
+  const dedupeKey = `sky_welcome_sent_${tierKey}_${email.toLowerCase()}`;
+  try {
+    if (sessionStorage.getItem(dedupeKey)) {
+      return { ok: true, deduped: true };
+    }
+  } catch (_) {}
+
+  const headers = {
+    "Content-Type": "application/json",
+    ...(apiKey ? { apikey: apiKey, Authorization: `Bearer ${apiKey}` } : {}),
+  };
+
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, status: res.status, error: data?.error || "Edge send failed" };
+    }
+
+    try {
+      sessionStorage.setItem(dedupeKey, "1");
+    } catch (_) {}
+
+    setLiveEmailStatus(`Welcome email sent automatically (${tierKey}) to ${email}.`, "success");
+    return { ok: true, data };
+  } catch (err) {
+    setLiveEmailStatus("Could not auto-send welcome email — you can use Open Mail.", "warn");
+    return { ok: false, error: String(err?.message || err) };
+  }
+}
+
+function skyBindCredentialVisibilityToggle(inputId, btnId) {
+  const input = document.getElementById(inputId);
+  const btn = document.getElementById(btnId);
+  if (!input || !btn) return;
+  btn.addEventListener("click", () => {
+    const isHidden = input.type === "password";
+    input.type = isHidden ? "text" : "password";
+    btn.textContent = isHidden ? "Hide" : "Visit";
+  });
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function setLiveEmailStatus(message, tone = "info") {
+  const el = document.getElementById("skyLiveEmailStatus");
+  if (!el) return;
+  el.textContent = message;
+  el.dataset.tone = tone;
+}
 
 function skyOpenAuthModal(tab = "register") {
   const modal = document.getElementById("skyAuthModal");
