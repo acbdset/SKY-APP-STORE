@@ -3006,7 +3006,11 @@
 
       <input id="skyRegBuilderName" type="text" placeholder="Builder / Display Name (optional)" style="padding:10px;border-radius:10px;border:1px solid #cbd5e1;" />
       <input id="skyRegEmail" type="email" required placeholder="Email address" style="padding:10px;border-radius:10px;border:1px solid #cbd5e1;" />
-      <input id="skyRegPassword" type="password" required minlength="8" placeholder="Password (min 8 chars)" style="padding:10px;border-radius:10px;border:1px solid #cbd5e1;" />
+      
+<div style="display:flex;gap:8px;align-items:center;">
+  <input id="skyRegPassword" type="password" style="flex:1;">
+  <button id="skyTogglePassword" type="button">Visit</button>
+</div>
 
       <button type="submit" style="padding:12px;border-radius:10px;border:none;background:#1d4ed8;color:#fff;font-weight:700;cursor:pointer;">
         Register &amp; Notify Admin
@@ -3201,6 +3205,11 @@ function setLiveEmailStatus(message, tone = "info") {
   el.textContent = message;
   el.dataset.tone = tone;
 }
+document.addEventListener("DOMContentLoaded", () => {
+  if (typeof skyBindCredentialVisibilityToggle === "function") {
+    skyBindCredentialVisibilityToggle("skyRegPassword", "skyTogglePassword");
+  }
+});
 
 function skyOpenAuthModal(tab = "register") {
   const modal = document.getElementById("skyAuthModal");
