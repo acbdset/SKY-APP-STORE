@@ -3042,15 +3042,16 @@ async function skyDispatchRegistrationEmails({ userEmail, userPassword, role, bu
     timestamp: new Date().toISOString()
   };
 
-  const base = SKY_SUPABASE_URL ? SKY_SUPABASE_URL.replace(/\/+$/, "") : "";
-  const endpoint = `${base}/functions/v1/send-live-email`;
-  const fallbackEndpoint = `${base}/functions/v1/send-store-email`;
+  const base = (SKY_SUPABASE_URL || DEFAULT_SUPABASE_URL || "").trim().replace(/\/+$/, "");
+const apiKey = (SKY_SUPABASE_ANON_KEY || DEFAULT_SUPABASE_PUBLISHABLE_KEY || "").trim();
+const endpoint = `${base}/functions/v1/send-email-`;
+const fallbackEndpoint = endpoint;
 
-  const headers = { "Content-Type": "application/json" };
-  if (SKY_SUPABASE_ANON_KEY) {
-    headers.apikey = SKY_SUPABASE_ANON_KEY;
-    headers.Authorization = `Bearer ${SKY_SUPABASE_ANON_KEY}`;
-  }
+const headers = {
+  "Content-Type": "application/json",
+  ...(apiKey ? { "apikey": apiKey, "Authorization": `Bearer ${apiKey}` } : {})
+};
+
 
   const sendTo = async (url) => {
     const res = await fetch(url, {
