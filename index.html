@@ -3698,6 +3698,56 @@ document.addEventListener("DOMContentLoaded", () => {
   };
 })();
 </script>
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const typeSelect = document.querySelector('#builderDashboardPage select, #builderDashboard select, #skyAppType, [name="appType"]');
+  const codePanel = document.getElementById("skyBuilderCodePanel");
+  const codeInput = document.getElementById("skyBuilderCodeInput");
+  const renderBtn = document.getElementById("skyRenderCodeBtn");
+  const clearBtn = document.getElementById("skyClearCodeBtn");
+  const previewFrame = document.getElementById("skyBuilderPreviewFrame");
+
+  function syncCodePanelVisibility() {
+    if (!typeSelect || !codePanel) return;
+    const val = String(typeSelect.value || "").toLowerCase();
+    codePanel.style.display = val.includes("web") || val.includes("html") ? "block" : "none";
+  }
+
+  if (typeSelect) {
+    typeSelect.addEventListener("change", syncCodePanelVisibility);
+    syncCodePanelVisibility();
+  }
+
+  if (renderBtn && codeInput && previewFrame) {
+    renderBtn.addEventListener("click", () => {
+      previewFrame.srcdoc = codeInput.value || "";
+    });
+  }
+
+  if (clearBtn && codeInput && previewFrame) {
+    clearBtn.addEventListener("click", () => {
+      codeInput.value = "";
+      previewFrame.srcdoc = "";
+    });
+  }
+
+  document.addEventListener("click", (event) => {
+    const toolBtn = event.target.closest("[data-accd-tool], .accd-tool-btn, .accd-drawer button");
+    if (!toolBtn) return;
+
+    const backdrop = document.querySelector(".modal-backdrop, .accd-backdrop, .drawer-backdrop");
+    if (backdrop && backdrop.style.pointerEvents !== "none") {
+      backdrop.style.pointerEvents = "none";
+    }
+
+    const toolName = toolBtn.dataset.accdTool || toolBtn.dataset.tool || "";
+    if (toolName && typeof window.skyOpenAccdTool === "function") {
+      event.preventDefault();
+      window.skyOpenAccdTool(toolName);
+    }
+  }, true);
+});
+</script>
 
 </body>
     </html>
